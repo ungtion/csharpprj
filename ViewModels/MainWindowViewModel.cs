@@ -1,10 +1,12 @@
 using System.ComponentModel;
+using System.Collections.ObjectModel;
 using System.IO;
 using System.IO.Ports;
 using System.Net.Sockets;
 using System.Security;
 using System.Text;
 using System.Windows.Threading;
+using Microsoft.Data.SqlClient;
 
 namespace CSharpProject;
 
@@ -16,6 +18,7 @@ internal sealed class MainWindowViewModel : ObservableObject, IDisposable
     private readonly SerialPortSession _adcSerialSession = new();
     private readonly ModbusTcpSession _modbusTcpSession = new();
     private readonly AdcCollectionService _adcCollectionService = new();
+    private readonly SqlServerDatabaseService _sqlServerDatabaseService = new();
     private readonly IInteractionService _interactionService;
     private readonly DispatcherTimer _simulationTimer = new() { Interval = TimeSpan.FromSeconds(1) };
     private readonly DispatcherTimer _receiveFlushTimer = new() { Interval = TimeSpan.FromMilliseconds(60) };
@@ -61,6 +64,11 @@ internal sealed class MainWindowViewModel : ObservableObject, IDisposable
     private string _mc405LogText = "";
     private bool _isMc405Connected;
     private bool _isMc405Connecting;
+    private bool _isSqlServerConnected;
+    private bool _isSqlServerTesting;
+    private string _sqlServerConnectionStatus = "等待测试连接";
+    private string _sqlServerConnectionDetail = "数据库：TestDB；实例：SQLEXPRESS";
+    private string _adcDatabaseRecordsStatus = "尚未读取数据库记录";
     private double _demoFontSize = 12;
 
     public MainWindowViewModel(IInteractionService interactionService)
@@ -78,10 +86,12 @@ internal sealed class MainWindowViewModel : ObservableObject, IDisposable
         RefreshAdcPortsCommand = new RelayCommand(RefreshAdcPorts);
         ToggleAdcSerialCommand = new RelayCommand(ToggleAdcSerialPort);
         ChooseAdcPathCommand = new RelayCommand(ChooseAdcPath);
-        SaveAdcValueCommand = new RelayCommand(SaveAdcValue);
+        SaveAdcValueCommand = new AsyncRelayCommand(SaveAdcValueAsync);
+        LoadAdcDatabaseRecordsCommand = new AsyncRelayCommand(LoadAdcDatabaseRecordsAsync);
         ConnectMc405Command = new AsyncRelayCommand(ConnectMc405Async, () => !IsMc405Connecting && !IsMc405Connected);
         DisconnectMc405Command = new RelayCommand(DisconnectMc405, () => IsMc405Connected && !IsMc405Connecting);
         ReadMc405Command = new AsyncRelayCommand(ReadMc405Async, () => IsMc405Connected && !IsMc405Connecting);
+        TestSqlServerCommand = new AsyncRelayCommand(TestSqlServerConnectionAsync);
         DemoClickCountCommand = new AsyncRelayCommand(DemoClickCountAsync);
 
         _simulationTimer.Tick += (_, _) => UpdateSimulationDisplay();
@@ -94,6 +104,7 @@ internal sealed class MainWindowViewModel : ObservableObject, IDisposable
         UpdateSimulationDisplay();
         ScanSerialPorts();
         RefreshAdcPorts();
+        _ = TestSqlServerConnectionAsync();
         _simulationTimer.Start();
         _receiveFlushTimer.Start();
     }
@@ -109,10 +120,12 @@ internal sealed class MainWindowViewModel : ObservableObject, IDisposable
     public RelayCommand RefreshAdcPortsCommand { get; }
     public RelayCommand ToggleAdcSerialCommand { get; }
     public RelayCommand ChooseAdcPathCommand { get; }
-    public RelayCommand SaveAdcValueCommand { get; }
+    public AsyncRelayCommand SaveAdcValueCommand { get; }
+    public AsyncRelayCommand LoadAdcDatabaseRecordsCommand { get; }
     public AsyncRelayCommand ConnectMc405Command { get; }
     public RelayCommand DisconnectMc405Command { get; }
     public AsyncRelayCommand ReadMc405Command { get; }
+    public AsyncRelayCommand TestSqlServerCommand { get; }
     public AsyncRelayCommand DemoClickCountCommand { get; }
 
     public string CurrentPage
@@ -212,6 +225,8 @@ internal sealed class MainWindowViewModel : ObservableObject, IDisposable
     }
 
     public string AdcLogText { get => _adcLogText; private set => SetProperty(ref _adcLogText, value); }
+    public ObservableCollection<AdcDatabaseRecord> AdcDatabaseRecords { get; } = [];
+    public string AdcDatabaseRecordsStatus { get => _adcDatabaseRecordsStatus; private set => SetProperty(ref _adcDatabaseRecordsStatus, value); }
     public string Mc405Host { get => _mc405Host; set => SetProperty(ref _mc405Host, value); }
     public string Mc405Port { get => _mc405Port; set => SetProperty(ref _mc405Port, value); }
     public string Mc405UnitId { get => _mc405UnitId; set => SetProperty(ref _mc405UnitId, value); }
@@ -251,6 +266,10 @@ internal sealed class MainWindowViewModel : ObservableObject, IDisposable
     }
 
     public bool IsMc405ConfigurationEnabled => !IsMc405Connected && !IsMc405Connecting;
+    public bool IsSqlServerConnected { get => _isSqlServerConnected; private set => SetProperty(ref _isSqlServerConnected, value); }
+    public bool IsSqlServerTesting { get => _isSqlServerTesting; private set => SetProperty(ref _isSqlServerTesting, value); }
+    public string SqlServerConnectionStatus { get => _sqlServerConnectionStatus; private set => SetProperty(ref _sqlServerConnectionStatus, value); }
+    public string SqlServerConnectionDetail { get => _sqlServerConnectionDetail; private set => SetProperty(ref _sqlServerConnectionDetail, value); }
     public double DemoFontSize { get => _demoFontSize; private set => SetProperty(ref _demoFontSize, value); }
     public string DemoClickCountText => $"点击{_demoClickCount} 次";
 
@@ -670,10 +689,11 @@ internal sealed class MainWindowViewModel : ObservableObject, IDisposable
             }
 
             AppendAdcLog($"SN:{_adcCollectionService.SerialNumber} ADC {value} 自动保存完成");
+            _ = SaveAdcDatabaseRecordAsync(value, "自动采集");
         }
     }
 
-    private void SaveAdcValue()
+    private async Task SaveAdcValueAsync()
     {
         if (_adcCollectionService.CurrentValue is not int currentValue)
         {
@@ -694,8 +714,45 @@ internal sealed class MainWindowViewModel : ObservableObject, IDisposable
         }
 
         AppendAdcLog($"SN:{_adcCollectionService.SerialNumber} 手动保存 ADC:{currentValue}");
+        await SaveAdcDatabaseRecordAsync(currentValue, "手动保存");
         AdcSerialNumberInput = "";
         _adcCollectionService.ClearSerialNumber();
+    }
+
+    private async Task SaveAdcDatabaseRecordAsync(int value, string description)
+    {
+        try
+        {
+            var id = await _sqlServerDatabaseService.InsertAdcRecordAsync(
+                _adcCollectionService.SerialNumber,
+                value,
+                description);
+            AppendAdcLog($"数据库写入成功：记录 #{id}，ADC:{value}");
+        }
+        catch (Exception exception) when (exception is SqlException or InvalidOperationException or TimeoutException)
+        {
+            AppendAdcLog($"数据库写入失败：{exception.Message}");
+        }
+    }
+
+    private async Task LoadAdcDatabaseRecordsAsync()
+    {
+        AdcDatabaseRecordsStatus = "正在读取最近 100 条记录…";
+        try
+        {
+            var records = await _sqlServerDatabaseService.ReadRecentAdcRecordsAsync();
+            AdcDatabaseRecords.Clear();
+            foreach (var record in records)
+            {
+                AdcDatabaseRecords.Add(record);
+            }
+
+            AdcDatabaseRecordsStatus = $"已读取 {records.Count} 条记录";
+        }
+        catch (Exception exception) when (exception is SqlException or InvalidOperationException or TimeoutException)
+        {
+            AdcDatabaseRecordsStatus = $"读取失败：{exception.Message}";
+        }
     }
 
     private async Task ConnectMc405Async()
@@ -820,6 +877,31 @@ internal sealed class MainWindowViewModel : ObservableObject, IDisposable
 
     private void AppendMc405Log(string message) =>
         AppendText(ref _mc405LogText, $"[{DateTime.Now:HH:mm:ss}] {message}{Environment.NewLine}", value => Mc405LogText = value);
+
+    private async Task TestSqlServerConnectionAsync()
+    {
+        IsSqlServerTesting = true;
+        IsSqlServerConnected = false;
+        SqlServerConnectionStatus = "正在连接 SQL Server…";
+        SqlServerConnectionDetail = "数据库：TestDB；实例：(local)\\SQLEXPRESS";
+
+        try
+        {
+            var result = await _sqlServerDatabaseService.TestConnectionAsync();
+            IsSqlServerConnected = result.IsConnected;
+            SqlServerConnectionStatus = "已连接";
+            SqlServerConnectionDetail = $"服务器：{result.ServerName}；数据库：{result.DatabaseName}；登录：{result.LoginName}";
+        }
+        catch (Exception exception) when (exception is SqlException or InvalidOperationException or TimeoutException)
+        {
+            SqlServerConnectionStatus = "连接失败";
+            SqlServerConnectionDetail = exception.Message;
+        }
+        finally
+        {
+            IsSqlServerTesting = false;
+        }
+    }
 
     private async Task DemoClickCountAsync()
     {

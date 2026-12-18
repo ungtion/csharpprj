@@ -946,6 +946,35 @@
                         </Grid>
                     </Border>
 
+                    <Border Style="{StaticResource CardStyle}" Margin="0,0,0,14">
+                        <StackPanel>
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel>
+                                    <TextBlock Text="数据库记录" Style="{StaticResource SectionTitleStyle}" />
+                                    <TextBlock Text="{Binding AdcDatabaseRecordsStatus}" Style="{StaticResource MutedTextStyle}" Margin="0,5,0,0" />
+                                </StackPanel>
+                                <Button Grid.Column="1" Content="读取最近记录" Height="34" Padding="14,0"
+                                        Command="{Binding LoadAdcDatabaseRecordsCommand}" />
+                            </Grid>
+                            <DataGrid ItemsSource="{Binding AdcDatabaseRecords}" AutoGenerateColumns="False"
+                                      IsReadOnly="True" CanUserAddRows="False" CanUserDeleteRows="False"
+                                      Height="190" Margin="0,12,0,0" HeadersVisibility="Column"
+                                      GridLinesVisibility="Horizontal" SelectionMode="Single">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="编号" Binding="{Binding Id}" Width="65" />
+                                    <DataGridTextColumn Header="时间" Binding="{Binding RecordedAt, StringFormat={}{0:yyyy-MM-dd HH:mm:ss}}" Width="160" />
+                                    <DataGridTextColumn Header="SN" Binding="{Binding SerialNumber}" Width="*" />
+                                    <DataGridTextColumn Header="ADC" Binding="{Binding AdcValue}" Width="90" />
+                                    <DataGridTextColumn Header="类型" Binding="{Binding Description}" Width="100" />
+                                </DataGrid.Columns>
+                            </DataGrid>
+                        </StackPanel>
+                    </Border>
+
                     <Border Style="{StaticResource CardStyle}">
                         <StackPanel>
                             <TextBlock Text="采集日志" Style="{StaticResource SectionTitleStyle}" />
@@ -1276,6 +1305,29 @@
                     <TextBlock Text="应用、运行环境与通信配置示例"
                                Foreground="#8290A3" FontSize="11" Margin="0,5,0,18" />
                     <Border Style="{StaticResource CardStyle}">
+                        <StackPanel>
+                            <TextBlock Text="SQL Server 数据库" Style="{StaticResource SectionTitleStyle}" />
+                            <Grid Margin="0,14,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="160" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel>
+                                    <TextBlock Text="连接状态" Foreground="#8290A3" FontSize="10" />
+                                    <TextBlock Text="{Binding SqlServerConnectionStatus}"
+                                               Foreground="#D2942F" FontSize="12" FontWeight="SemiBold" Margin="0,5,0,0" />
+                                </StackPanel>
+                                <TextBlock Grid.Column="1" Text="{Binding SqlServerConnectionDetail}"
+                                           Foreground="#344256" FontSize="12" TextWrapping="Wrap" Margin="12,18,12,0" />
+                                <Button Grid.Column="2" Content="测试连接"
+                                        Command="{Binding TestSqlServerCommand}"
+                                        Height="36" Padding="14,0" Foreground="White" Background="#16866F"
+                                        BorderThickness="0" Cursor="Hand" />
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource CardStyle}" Margin="0,12,0,0">
                         <StackPanel>
                             <TextBlock Text="应用信息" Style="{StaticResource SectionTitleStyle}" />
                             <Grid Margin="0,14,0,0">

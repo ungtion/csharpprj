@@ -10,6 +10,8 @@
 
   <ItemGroup>
     <!-- WPF 依赖的系统库里没有 SerialPort，.NET Core / .NET 5+ 需通过该包引入 System.IO.Ports -->
+    <PackageReference Include="Microsoft.Data.SqlClient" Version="8.0.0" />
+    <PackageReference Include="OpenCvSharp4" Version="4.14.0.20261127" />
     <PackageReference Include="System.IO.Ports" Version="11.0.0" />
   </ItemGroup>
 
