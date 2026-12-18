@@ -1325,6 +1325,22 @@
                                         Height="36" Padding="14,0" Foreground="White" Background="#16866F"
                                         BorderThickness="0" Cursor="Hand" />
                             </Grid>
+                            <Grid Margin="0,14,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBox Text="{Binding DatabaseVerificationText, UpdateSourceTrigger=PropertyChanged}"
+                                         Height="36" VerticalContentAlignment="Center" Padding="9,0"
+                                         ToolTip="输入要写入并读回验证的文本，最多 500 个字符" />
+                                <Button Grid.Column="1" Content="写入并读回验证"
+                                        Command="{Binding VerifySqlServerDataCommand}"
+                                        Height="36" Padding="14,0" Margin="10,0,0,0"
+                                        Foreground="White" Background="#344256"
+                                        BorderThickness="0" Cursor="Hand" />
+                            </Grid>
+                            <TextBlock Text="{Binding DatabaseVerificationResult}"
+                                       Foreground="#536176" FontSize="11" TextWrapping="Wrap" Margin="0,10,0,0" />
                         </StackPanel>
                     </Border>
                     <Border Style="{StaticResource CardStyle}" Margin="0,12,0,0">

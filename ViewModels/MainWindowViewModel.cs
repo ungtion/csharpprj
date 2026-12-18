@@ -68,6 +68,8 @@ internal sealed class MainWindowViewModel : ObservableObject, IDisposable
     private bool _isSqlServerTesting;
     private string _sqlServerConnectionStatus = "等待测试连接";
     private string _sqlServerConnectionDetail = "数据库：TestDB；实例：SQLEXPRESS";
+    private string _databaseVerificationText = "SQL Server 读写测试";
+    private string _databaseVerificationResult = "输入文本后执行写入与读回验证。";
     private string _adcDatabaseRecordsStatus = "尚未读取数据库记录";
     private double _demoFontSize = 12;
 
@@ -92,6 +94,7 @@ internal sealed class MainWindowViewModel : ObservableObject, IDisposable
         DisconnectMc405Command = new RelayCommand(DisconnectMc405, () => IsMc405Connected && !IsMc405Connecting);
         ReadMc405Command = new AsyncRelayCommand(ReadMc405Async, () => IsMc405Connected && !IsMc405Connecting);
         TestSqlServerCommand = new AsyncRelayCommand(TestSqlServerConnectionAsync);
+        VerifySqlServerDataCommand = new AsyncRelayCommand(VerifySqlServerDataAsync);
         DemoClickCountCommand = new AsyncRelayCommand(DemoClickCountAsync);
 
         _simulationTimer.Tick += (_, _) => UpdateSimulationDisplay();
@@ -126,6 +129,7 @@ internal sealed class MainWindowViewModel : ObservableObject, IDisposable
     public RelayCommand DisconnectMc405Command { get; }
     public AsyncRelayCommand ReadMc405Command { get; }
     public AsyncRelayCommand TestSqlServerCommand { get; }
+    public AsyncRelayCommand VerifySqlServerDataCommand { get; }
     public AsyncRelayCommand DemoClickCountCommand { get; }
 
     public string CurrentPage
@@ -270,6 +274,8 @@ internal sealed class MainWindowViewModel : ObservableObject, IDisposable
     public bool IsSqlServerTesting { get => _isSqlServerTesting; private set => SetProperty(ref _isSqlServerTesting, value); }
     public string SqlServerConnectionStatus { get => _sqlServerConnectionStatus; private set => SetProperty(ref _sqlServerConnectionStatus, value); }
     public string SqlServerConnectionDetail { get => _sqlServerConnectionDetail; private set => SetProperty(ref _sqlServerConnectionDetail, value); }
+    public string DatabaseVerificationText { get => _databaseVerificationText; set => SetProperty(ref _databaseVerificationText, value); }
+    public string DatabaseVerificationResult { get => _databaseVerificationResult; private set => SetProperty(ref _databaseVerificationResult, value); }
     public double DemoFontSize { get => _demoFontSize; private set => SetProperty(ref _demoFontSize, value); }
     public string DemoClickCountText => $"点击{_demoClickCount} 次";
 
@@ -900,6 +906,22 @@ internal sealed class MainWindowViewModel : ObservableObject, IDisposable
         finally
         {
             IsSqlServerTesting = false;
+        }
+    }
+
+    private async Task VerifySqlServerDataAsync()
+    {
+        DatabaseVerificationResult = "正在写入并读回验证…";
+        try
+        {
+            var result = await _sqlServerDatabaseService.WriteAndReadConnectivityCheckAsync(DatabaseVerificationText);
+            DatabaseVerificationResult = result.TextMatches
+                ? $"读写验证成功：记录 #{result.Id}，{result.CreatedAt:yyyy-MM-dd HH:mm:ss}，读回内容：{result.SavedText}"
+                : $"验证失败：写入与读回内容不一致（记录 #{result.Id}）。";
+        }
+        catch (Exception exception) when (exception is SqlException or InvalidOperationException or TimeoutException or ArgumentException)
+        {
+            DatabaseVerificationResult = $"读写验证失败：{exception.Message}";
         }
     }
 

@@ -12,6 +12,7 @@ internal sealed class SqlServerDatabaseService
         await using var connection = new SqlConnection(ConnectionString);
         await connection.OpenAsync();
         await EnsureRecordsTableAsync(connection);
+        await EnsureConnectivityChecksTableAsync(connection);
 
         await using var command = connection.CreateCommand();
         command.CommandText = "SELECT @@SERVERNAME, DB_NAME(), SUSER_SNAME();";
@@ -63,7 +64,7 @@ internal sealed class SqlServerDatabaseService
 
         var records = new List<AdcDatabaseRecord>();
         await using var reader = await command.ExecuteReaderAsync();
-        while (await reader.ReadAsync())
+        while (await reader.ReadAsync()) 
         {
             records.Add(new AdcDatabaseRecord(
                 reader.GetInt32(0),
@@ -74,6 +75,58 @@ internal sealed class SqlServerDatabaseService
         }
 
         return records;
+    }
+
+    public async Task<DatabaseConnectivityResult> WriteAndReadConnectivityCheckAsync(string testText)
+    {
+        if (string.IsNullOrWhiteSpace(testText))
+        {
+            throw new ArgumentException("请输入要写入数据库的测试文本。", nameof(testText));
+        }
+
+        if (testText.Length > 500)
+        {
+            throw new ArgumentException("测试文本不能超过 500 个字符。", nameof(testText));
+        }
+
+        await using var connection = new SqlConnection(ConnectionString);
+        await connection.OpenAsync();
+        await EnsureConnectivityChecksTableAsync(connection);
+
+        await using var transaction = (SqlTransaction)await connection.BeginTransactionAsync();
+
+        await using var insertCommand = connection.CreateCommand();
+        insertCommand.Transaction = transaction;
+        insertCommand.CommandText = """
+            INSERT INTO dbo.DatabaseConnectivityChecks (TestText)
+            VALUES (@TestText);
+            SELECT CAST(SCOPE_IDENTITY() AS int);
+            """;
+        insertCommand.Parameters.Add("@TestText", System.Data.SqlDbType.NVarChar, 500).Value = testText;
+
+        var id = (int)(await insertCommand.ExecuteScalarAsync()
+            ?? throw new InvalidOperationException("数据库未返回测试记录编号。"));
+
+        await using var readCommand = connection.CreateCommand();
+        readCommand.Transaction = transaction;
+        readCommand.CommandText = """
+            SELECT TestText, CreatedAt
+            FROM dbo.DatabaseConnectivityChecks
+            WHERE Id = @Id;
+            """;
+        readCommand.Parameters.Add("@Id", System.Data.SqlDbType.Int).Value = id;
+
+        await using var reader = await readCommand.ExecuteReaderAsync();
+        if (!await reader.ReadAsync())
+        {
+            throw new InvalidOperationException("写入后未能从数据库读回测试记录。");
+        }
+
+        var savedText = reader.GetString(0);
+        var createdAt = reader.GetDateTime(1);
+        await transaction.CommitAsync();
+
+        return new DatabaseConnectivityResult(id, savedText, createdAt, savedText == testText);
     }
 
     private static async Task EnsureRecordsTableAsync(SqlConnection connection)
@@ -94,6 +147,23 @@ internal sealed class SqlServerDatabaseService
             """;
         await command.ExecuteNonQueryAsync();
     }
+
+    private static async Task EnsureConnectivityChecksTableAsync(SqlConnection connection)
+    {
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            IF OBJECT_ID(N'dbo.DatabaseConnectivityChecks', N'U') IS NULL
+            BEGIN
+                CREATE TABLE dbo.DatabaseConnectivityChecks
+                (
+                    Id int IDENTITY(1,1) NOT NULL PRIMARY KEY,
+                    CreatedAt datetime2 NOT NULL CONSTRAINT DF_DatabaseConnectivityChecks_CreatedAt DEFAULT SYSDATETIME(),
+                    TestText nvarchar(500) NOT NULL
+                );
+            END;
+            """;
+        await command.ExecuteNonQueryAsync();
+    }
 }
 
 internal sealed record AdcDatabaseRecord(
@@ -102,3 +172,9 @@ internal sealed record AdcDatabaseRecord(
     string SerialNumber,
     int AdcValue,
     string Description);
+
+internal sealed record DatabaseConnectivityResult(
+    int Id,
+    string SavedText,
+    DateTime CreatedAt,
+    bool TextMatches);
