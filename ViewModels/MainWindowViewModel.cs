@@ -911,10 +911,23 @@ internal sealed class MainWindowViewModel : ObservableObject, IDisposable
 
     private async Task VerifySqlServerDataAsync()
     {
+        var verificationText = DatabaseVerificationText?.Trim();
+        if (string.IsNullOrWhiteSpace(verificationText))
+        {
+            DatabaseVerificationResult = "请输入要写入数据库的测试文本。";
+            return;
+        }
+
+        if (verificationText.Length > 500)
+        {
+            DatabaseVerificationResult = "测试文本不能超过 500 个字符。";
+            return;
+        }
+
         DatabaseVerificationResult = "正在写入并读回验证…";
         try
         {
-            var result = await _sqlServerDatabaseService.WriteAndReadConnectivityCheckAsync(DatabaseVerificationText);
+            var result = await _sqlServerDatabaseService.WriteAndReadConnectivityCheckAsync(verificationText);
             DatabaseVerificationResult = result.TextMatches
                 ? $"读写验证成功：记录 #{result.Id}，{result.CreatedAt:yyyy-MM-dd HH:mm:ss}，读回内容：{result.SavedText}"
                 : $"验证失败：写入与读回内容不一致（记录 #{result.Id}）。";

@@ -79,14 +79,16 @@ internal sealed class SqlServerDatabaseService
 
     public async Task<DatabaseConnectivityResult> WriteAndReadConnectivityCheckAsync(string testText)
     {
+        testText = testText?.Trim() ?? string.Empty;
+
         if (string.IsNullOrWhiteSpace(testText))
         {
-            throw new ArgumentException("请输入要写入数据库的测试文本。", nameof(testText));
+            return new DatabaseConnectivityResult(0, string.Empty, DateTime.MinValue, false);
         }
 
         if (testText.Length > 500)
         {
-            throw new ArgumentException("测试文本不能超过 500 个字符。", nameof(testText));
+            return new DatabaseConnectivityResult(0, string.Empty, DateTime.MinValue, false);
         }
 
         await using var connection = new SqlConnection(ConnectionString);
